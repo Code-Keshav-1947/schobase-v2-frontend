@@ -44,7 +44,7 @@ export function AppSidebar({
               }`}
             >
               <span className="font-medium">{item.label}</span>
-              {active ? <span className="text-xs text-zinc-300">●</span> : null}
+              {active ? <span className="h-1.5 w-1.5 rounded-full bg-white/70" aria-hidden="true" /> : null}
             </Link>
           );
         })}

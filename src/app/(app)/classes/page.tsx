@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/format";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
+import { Pagination } from "@/components/pagination";
 
 type ClassItem = { id: string; name: string; schoolId?: string; createdAt?: string };
 type School = { id: string; name: string };
@@ -19,31 +20,36 @@ export default function ClassesPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<ClassItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState(empty);
 
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { const t = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
 
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true); setError(null);
     try {
-      const qs = new URLSearchParams({ page: "1", limit: "50" });
+      const qs = new URLSearchParams({ page: String(page), limit: "10" });
       if (q) qs.set("search", q);
       let path = `/api/classes?${qs.toString()}`;
       if (user.role !== "ADMIN") {
         if (!user.schoolId) { setItems([]); setError("Your account is missing school scope. Please sign in again."); return; }
         path = `/api/classes/school/${user.schoolId}?${qs.toString()}`;
       }
-      const res = await api<{ classes: ClassItem[] }>(path);
+      const res = await api<{ classes: ClassItem[]; meta?: { total?: number; totalPages?: number } }>(path);
       setItems(res.classes || []);
+      setTotal(res.meta?.total ?? (res.classes || []).length);
+      setTotalPages(res.meta?.totalPages ?? 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load classes.");
     } finally { setLoading(false); }
-  }, [user, q]);
+  }, [user, q, page]);
 
   useEffect(() => { const t = setTimeout(() => { void load(); }, 0); return () => clearTimeout(t); }, [load]);
 
@@ -144,6 +150,7 @@ export default function ClassesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
         </div>
       </div>
     </RoleGate>

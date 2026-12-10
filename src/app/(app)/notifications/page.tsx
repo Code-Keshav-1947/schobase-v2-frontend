@@ -1,10 +1,11 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
+import { Pagination } from "@/components/pagination";
 
 type NotificationItem = { id: string; title: string; message: string; type?: string; isRead: boolean; createdAt: string; schoolId?: string | null };
 type NotificationsResponse = { notifications: NotificationItem[]; meta?: { total?: number; unreadCount?: number; page?: number; totalPages?: number } };
@@ -16,30 +17,35 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
   const [showCompose, setShowCompose] = useState(false);
   const [sending, setSending] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
   const [form, setForm] = useState({ title: "", message: "", type: "GENERAL", target: "school" as "school" | "user" | "all", userId: "" });
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const qs = new URLSearchParams({ page: "1", limit: "50" });
+      const qs = new URLSearchParams({ page: String(page), limit: "10" });
       if (filter === "unread") qs.set("unreadOnly", "true");
       const res = await api<NotificationsResponse>(`/api/notifications?${qs.toString()}`);
       setItems(res.notifications || []);
       setUnread(res.meta?.unreadCount ?? 0);
+      setTotal(res.meta?.total ?? (res.notifications || []).length);
+      setTotalPages(res.meta?.totalPages ?? 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load notifications.");
     } finally { setLoading(false); }
-  }
+  }, [page, filter]);
 
   useEffect(() => {
     if (!user) return;
     const t = setTimeout(() => { void load(); }, 0);
     return () => clearTimeout(t);
-  }, [user, filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, load]);
 
   async function markRead(id: string) {
     try {
@@ -72,12 +78,10 @@ export default function NotificationsPage() {
       } else if (form.target === "all") {
         payload.broadcastAll = true;
       } else {
-        // school target: school admins default to own school server-side; admins should specify via their own school context isn't available here.
         if (user?.role === "ADMIN") {
           if (user.schoolId) payload.schoolId = user.schoolId;
           else throw new Error("As admin, choose a specific user target or broadcast to all. School-targeted send needs a school context.");
         }
-        // school_admin: backend defaults to own school
       }
       await api("/api/notifications", { method: "POST", body: JSON.stringify(payload) });
       setShowCompose(false);
@@ -94,7 +98,7 @@ export default function NotificationsPage() {
     <div className="space-y-6">
       <PageHeader title="Notifications" description="Updates and messages for your account." action={
         <div className="flex items-center gap-2">
-          <select value={filter} onChange={(e) => setFilter(e.target.value as "all" | "unread")} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm">
+          <select value={filter} onChange={(e) => { setPage(1); setFilter(e.target.value as "all" | "unread"); }} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm">
             <option value="all">All</option>
             <option value="unread">Unread</option>
           </select>
@@ -178,6 +182,7 @@ export default function NotificationsPage() {
             </div>
           ))}
         </div>
+        <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
       </div>
     </div>
   );

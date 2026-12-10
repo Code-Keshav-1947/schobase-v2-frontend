@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/format";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
+import { Pagination } from "@/components/pagination";
 
 type Student = { id: string; name?: string; schoolId?: string; classId?: string; extraInfo?: string | null; createdAt?: string; user?: { username?: string; email?: string } };
 type School = { id: string; name: string };
@@ -17,35 +18,41 @@ export default function StudentsPage() {
   const [items, setItems] = useState<Student[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [classesError, setClassesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState(empty);
 
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { const t = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
 
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true); setError(null);
     try {
-      const qs = new URLSearchParams({ page: "1", limit: "50" });
+      const qs = new URLSearchParams({ page: String(page), limit: "10" });
       if (q) qs.set("search", q);
       let path = `/api/students?${qs.toString()}`;
       if (user.role !== "ADMIN") {
         if (!user.schoolId) { setItems([]); setError("Your account is missing school scope. Please sign in again."); return; }
         path = `/api/students/school/${user.schoolId}?${qs.toString()}`;
       }
-      const res = await api<{ students: Student[] }>(path);
+      const res = await api<{ students: Student[]; meta?: { total?: number; totalPages?: number } }>(path);
       setItems(res.students || []);
+      setTotal(res.meta?.total ?? (res.students || []).length);
+      setTotalPages(res.meta?.totalPages ?? 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load students.");
     } finally { setLoading(false); }
-  }, [user, q]);
+  }, [user, q, page]);
 
   useEffect(() => { const t = setTimeout(() => { void load(); }, 0); return () => clearTimeout(t); }, [load]);
 
@@ -60,7 +67,15 @@ export default function StudentsPage() {
     if (!user) return;
     const sid = effectiveSchoolId;
     if (!sid) return;
-    api<{ classes: ClassItem[] }>(`/api/classes/school/${sid}?limit=100&page=1`).then((r) => setClasses(r.classes || [])).catch(() => setClasses([]));
+    let cancelled = false;
+    api<{ classes: ClassItem[] }>(`/api/classes/school/${sid}?limit=100&page=1`)
+      .then((r) => { if (!cancelled) { setClasses(r.classes || []); setClassesError(null); } })
+      .catch(() => {
+        if (cancelled) return;
+        setClasses([]);
+        setClassesError("Could not load classes automatically. You can enter a class ID manually.");
+      });
+    return () => { cancelled = true; };
   }, [user, effectiveSchoolId]);
 
   function openCreate() { setEditing(null); setForm(empty); setFormError(null); setShowForm(true); }
@@ -153,10 +168,16 @@ export default function StudentsPage() {
                 <div className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">School</span><div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-zinc-700">{user?.schoolName || user?.schoolId || "Your school"}</div></div>
               )}
               <label className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">Class {editing ? "" : "*"}</span>
-                <select required={!editing} value={form.classId} onChange={(e)=>setForm({...form,classId:e.target.value})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" disabled={!effectiveSchoolId}>
-                  <option value="">{effectiveSchoolId ? "Select a class" : "Select a school first"}</option>
-                  {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                {classes.length > 0 ? (
+                  <select required={!editing} value={form.classId} onChange={(e)=>setForm({...form,classId:e.target.value})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" disabled={!effectiveSchoolId}>
+                    <option value="">{effectiveSchoolId ? "Select a class" : "Select a school first"}</option>
+                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                ) : (
+                  <input required={!editing} value={form.classId} onChange={(e)=>setForm({...form,classId:e.target.value})} placeholder={effectiveSchoolId ? "Enter class ID" : "Select a school first"} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" disabled={!effectiveSchoolId} />
+                )}
+                {classesError ? <span className="mt-1 block text-xs text-amber-700">{classesError}</span> : null}
+                {!classesError && effectiveSchoolId && classes.length === 0 ? <span className="mt-1 block text-xs text-zinc-500">No classes found yet. Create a class first, or enter a class ID.</span> : null}
               </label>
               <div className="sm:col-span-2 flex items-center gap-3">
                 <button type="submit" disabled={saving} className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60">{saving ? "Saving..." : editing ? "Save changes" : "Create student"}</button>
@@ -187,8 +208,10 @@ export default function StudentsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
         </div>
       </div>
     </RoleGate>
   );
 }
+
