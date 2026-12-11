@@ -73,7 +73,7 @@ export default function NotificationsPage() {
         type: form.type.trim() || "GENERAL",
       };
       if (form.target === "user") {
-        if (!form.userId.trim()) throw new Error("User ID is required for a direct notification.");
+        if (!form.userId.trim()) throw new Error("Please enter the user ID for the recipient.");
         payload.userId = form.userId.trim();
       } else if (form.target === "all") {
         payload.broadcastAll = true;
@@ -133,13 +133,13 @@ export default function NotificationsPage() {
               <span className="mb-1.5 block font-medium text-zinc-800">Target</span>
               <select value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value as "school" | "user" | "all" })} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900">
                 <option value="school">{user?.role === "SCHOOL_ADMIN" ? "My school (default)" : "My school / school context"}</option>
-                <option value="user">Specific user (by user ID)</option>
+                <option value="user">Specific user</option>
                 {user?.role === "ADMIN" ? <option value="all">All users (broadcast)</option> : null}
               </select>
             </label>
             {form.target === "user" ? (
               <label className="block text-sm sm:col-span-2">
-                <span className="mb-1.5 block font-medium text-zinc-800">Target user ID *</span>
+                <span className="mb-1.5 block font-medium text-zinc-800">Recipient user ID *</span>
                 <input required value={form.userId} onChange={(e) => setForm({ ...form, userId: e.target.value })} placeholder="User ID" className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" />
               </label>
             ) : null}

@@ -174,10 +174,10 @@ export default function StudentsPage() {
                     {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 ) : (
-                  <input required={!editing} value={form.classId} onChange={(e)=>setForm({...form,classId:e.target.value})} placeholder={effectiveSchoolId ? "Enter class ID" : "Select a school first"} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" disabled={!effectiveSchoolId} />
+                  <input required={!editing} value={form.classId} onChange={(e)=>setForm({...form,classId:e.target.value})} placeholder={effectiveSchoolId ? "Class ID" : "Select a school first"} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" disabled={!effectiveSchoolId} />
                 )}
                 {classesError ? <span className="mt-1 block text-xs text-amber-700">{classesError}</span> : null}
-                {!classesError && effectiveSchoolId && classes.length === 0 ? <span className="mt-1 block text-xs text-zinc-500">No classes found yet. Create a class first, or enter a class ID.</span> : null}
+                {!classesError && effectiveSchoolId && classes.length === 0 ? <span className="mt-1 block text-xs text-zinc-500">No classes available yet. Create a class first.</span> : null}
               </label>
               <div className="sm:col-span-2 flex items-center gap-3">
                 <button type="submit" disabled={saving} className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60">{saving ? "Saving..." : editing ? "Save changes" : "Create student"}</button>

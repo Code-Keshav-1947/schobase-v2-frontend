@@ -30,39 +30,27 @@ export default function ProfilePage() {
                 <dt className="text-sm text-zinc-500">Role</dt>
                 <dd className="text-sm font-medium text-zinc-900">{roleLabel(user.role)}</dd>
               </div>
-              <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
-                <dt className="text-sm text-zinc-500">User ID</dt>
-                <dd className="break-all text-right font-mono text-xs text-zinc-700">{user.id}</dd>
-              </div>
               <div className="flex items-start justify-between gap-4">
                 <dt className="text-sm text-zinc-500">Account created</dt>
                 <dd className="text-sm text-zinc-700">{formatDate(user.createdAt)}</dd>
               </div>
             </dl>
           ) : (
-            <p className="mt-4 text-sm text-zinc-600">No session loaded.</p>
+            <p className="mt-4 text-sm text-zinc-600">Your account details will appear here.</p>
           )}
         </section>
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
           <h2 className="text-base font-semibold text-zinc-950">School context</h2>
-          <p className="mt-1 text-sm text-zinc-600">Scope used for access and data filtering.</p>
+          <p className="mt-1 text-sm text-zinc-600">The school and class connected to your account.</p>
           <dl className="mt-5 space-y-4">
             <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
               <dt className="text-sm text-zinc-500">School</dt>
-              <dd className="text-right text-sm font-medium text-zinc-900">{user?.schoolName || (user?.schoolId ? "Assigned" : "Not applicable")}</dd>
-            </div>
-            <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
-              <dt className="text-sm text-zinc-500">School ID</dt>
-              <dd className="break-all text-right font-mono text-xs text-zinc-700">{user?.schoolId || "—"}</dd>
-            </div>
-            <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-3">
-              <dt className="text-sm text-zinc-500">Profile ID</dt>
-              <dd className="break-all text-right font-mono text-xs text-zinc-700">{user?.profileId || "—"}</dd>
+              <dd className="text-right text-sm font-medium text-zinc-900">{user?.schoolName || "Not assigned"}</dd>
             </div>
             <div className="flex items-start justify-between gap-4">
-              <dt className="text-sm text-zinc-500">Class ID</dt>
-              <dd className="break-all text-right font-mono text-xs text-zinc-700">{user?.classId || "—"}</dd>
+              <dt className="text-sm text-zinc-500">Class</dt>
+              <dd className="text-right text-sm font-medium text-zinc-900">{user?.classId ? "Assigned" : "Not assigned"}</dd>
             </div>
           </dl>
         </section>

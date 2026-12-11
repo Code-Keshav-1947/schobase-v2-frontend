@@ -151,7 +151,7 @@ export default function SchoolAdminsPage() {
           </div>
           <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
         </div>
-        {!canCreate ? <p className="text-xs text-zinc-500">School admins can view and update school admins in their school. Only platform admins can create or delete school admin accounts.</p> : null}
+        {!canCreate ? <p className="text-xs text-zinc-500">You can view and update school admin accounts for your school.</p> : null}
       </div>
     </RoleGate>
   );

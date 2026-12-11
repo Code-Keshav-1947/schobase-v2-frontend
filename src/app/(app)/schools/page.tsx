@@ -1,10 +1,8 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import { roleLabel } from "@/lib/nav";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
@@ -130,7 +128,7 @@ export default function SchoolsPage() {
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (<tr><td className="px-4 py-6 text-zinc-500" colSpan={5}>Loading schools...</td></tr>) : schools.length === 0 ? (<tr><td className="px-4 py-6 text-zinc-500" colSpan={5}>No schools found.</td></tr>) : (schools.map((s) => (
                   <tr key={s.id} className="text-zinc-700">
-                    <td className="px-4 py-3"><div className="font-medium text-zinc-900">{s.name}</div><div className="font-mono text-xs text-zinc-500">{s.id}</div></td>
+                    <td className="px-4 py-3"><div className="font-medium text-zinc-900">{s.name}</div></td>
                     <td className="px-4 py-3">{s.address || "—"}</td>
                     <td className="px-4 py-3"><div>{s.email || "—"}</div><div className="text-xs text-zinc-500">{s.phone || ""}</div></td>
                     <td className="px-4 py-3 text-zinc-500">{formatDate(s.createdAt)}</td>
@@ -143,8 +141,7 @@ export default function SchoolsPage() {
           <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
         </div>
 
-        {user?.role === "SCHOOL_ADMIN" ? (<p className="text-xs text-zinc-500">Showing your school (scoped by your account, {roleLabel(user.role)}).</p>) : null}
-        {user?.role === "ADMIN" ? (<p className="text-xs text-zinc-500">Admin can create, edit, and delete schools. <Link className="underline" href="/dashboard">Back to dashboard</Link></p>) : null}
+        {user?.role === "SCHOOL_ADMIN" ? (<p className="text-xs text-zinc-500">Showing your school details.</p>) : null}
       </div>
     </RoleGate>
   );

@@ -141,7 +141,7 @@ export default function ClassesPage() {
                 : items.length === 0 ? <tr><td className="px-4 py-6 text-zinc-500" colSpan={4}>No classes found.</td></tr>
                 : items.map((c) => (
                   <tr key={c.id} className="text-zinc-700">
-                    <td className="px-4 py-3"><div className="font-medium text-zinc-900">{c.name}</div><div className="font-mono text-xs text-zinc-500">{c.id}</div></td>
+                    <td className="px-4 py-3"><div className="font-medium text-zinc-900">{c.name}</div></td>
                     <td className="px-4 py-3 text-xs text-zinc-600">{schools.find(s=>s.id===c.schoolId)?.name || <span className="font-mono">{c.schoolId || "—"}</span>}</td>
                     <td className="px-4 py-3 text-zinc-500">{formatDate(c.createdAt)}</td>
                     <td className="px-4 py-3"><div className="flex justify-end gap-2"><button onClick={() => openEdit(c)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button><button onClick={() => void onDelete(c.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button></div></td>

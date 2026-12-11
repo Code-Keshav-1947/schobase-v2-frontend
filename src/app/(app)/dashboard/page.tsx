@@ -202,7 +202,7 @@ export default function DashboardPage() {
     } else if (role === "STUDENT") {
       statPromises.push(Promise.resolve({ label: "Account", value: "Active", hint: "Your student account is signed in", tone: "good" as const }));
       if (currentUser.classId) {
-        statPromises.push(Promise.resolve({ label: "Class ID", value: "Assigned", hint: "Your class is linked to your profile", tone: "default" as const }));
+        statPromises.push(Promise.resolve({ label: "Class", value: "Assigned", hint: "Your class is linked to your profile", tone: "default" as const }));
       }
     }
 
@@ -234,12 +234,7 @@ export default function DashboardPage() {
       tone: unread > 0 ? "warn" : "good",
       href: "/notifications",
     });
-    resolvedStats.push({
-      label: "API status",
-      value: healthRes === "ok" ? "Healthy" : healthRes === "down" ? "Unavailable" : "Checking",
-      hint: "Backend connection via /api proxy",
-      tone: healthRes === "ok" ? "good" : healthRes === "down" ? "warn" : "default",
-    });
+
 
     setStats(resolvedStats);
     setLoadingData(false);
@@ -323,7 +318,7 @@ export default function DashboardPage() {
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${health === "ok" ? "bg-emerald-500" : health === "down" ? "bg-red-500" : "bg-amber-400"}`} />
-            {health === "ok" ? "System healthy" : health === "down" ? "System unavailable" : "Checking system"}
+{health === "ok" ? "System online" : health === "down" ? "System offline" : "Checking system"}
           </span>
           <button onClick={() => user && void load(user)} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50">
             Refresh
@@ -468,10 +463,7 @@ export default function DashboardPage() {
                     <dd className="text-right text-sm font-medium text-zinc-900">{displaySchoolName}</dd>
                   </div>
                 ) : null}
-                <div className="flex items-start justify-between gap-4">
-                  <dt className="text-sm text-zinc-500">User ID</dt>
-                  <dd className="max-w-[14rem] break-all text-right font-mono text-xs text-zinc-700">{user.id}</dd>
-                </div>
+
               </dl>
             ) : (
               <p className="text-sm text-zinc-600">No session loaded.</p>
