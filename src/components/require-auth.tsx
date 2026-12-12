@@ -13,8 +13,13 @@ function RequireAuthInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (loading || user) return;
     const query = searchParams.toString();
-    const next = pathname + (query ? `?${query}` : "");
-    router.replace(`/login?next=${encodeURIComponent(next)}`);
+    const current = pathname + (query ? `?${query}` : "");
+    const isAuthPage = pathname === "/login" || pathname === "/logout";
+    if (isAuthPage) {
+      router.replace("/login");
+      return;
+    }
+    router.replace(`/login?next=${encodeURIComponent(current)}`);
   }, [loading, user, router, pathname, searchParams]);
 
   if (loading) {
