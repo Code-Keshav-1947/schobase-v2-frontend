@@ -14,6 +14,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Teachers", href: "/teachers", roles: ["ADMIN", "SCHOOL_ADMIN"], description: "Teacher accounts" },
   { label: "Students", href: "/students", roles: ["ADMIN", "SCHOOL_ADMIN", "TEACHER"], description: "Student records" },
   { label: "Classes", href: "/classes", roles: ["ADMIN", "SCHOOL_ADMIN"], description: "Class management" },
+  { label: "Attendance", href: "/attendance", roles: ["ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT"], description: "Attendance records" },
   { label: "Notifications", href: "/notifications", roles: ["ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT"], description: "Messages and updates" },
   { label: "Profile", href: "/profile", roles: ["ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT"], description: "Your account" },
 ];
