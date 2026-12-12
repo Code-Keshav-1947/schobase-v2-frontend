@@ -79,6 +79,7 @@ export default function DashboardPage() {
   const [school, setSchool] = useState<School | null>(null);
   const [recentSchools, setRecentSchools] = useState<School[]>([]);
   const [recentPeople, setRecentPeople] = useState<{ title: string; items: { id: string; primary: string; secondary: string; meta: string }[]; href: string } | null>(null);
+  const [myClassName, setMyClassName] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
@@ -202,7 +203,11 @@ export default function DashboardPage() {
     } else if (role === "STUDENT") {
       statPromises.push(Promise.resolve({ label: "Account", value: "Active", hint: "Your student account is signed in", tone: "good" as const }));
       if (currentUser.classId) {
-        statPromises.push(Promise.resolve({ label: "Class", value: "Assigned", hint: "Your class is linked to your profile", tone: "default" as const }));
+        statPromises.push(
+          api<ClassItem>(`/api/classes/${currentUser.classId}`)
+            .then((c) => ({ label: "Class", value: c?.name || "Assigned", hint: "Your class", tone: "default" as const }))
+            .catch(() => ({ label: "Class", value: "Assigned", hint: "Your class", tone: "default" as const }))
+        );
       }
     }
 
@@ -220,6 +225,8 @@ export default function DashboardPage() {
     setSchool(schoolRes);
     setRecentSchools(recentSchoolsRes);
     setRecentPeople(recentPeopleRes);
+    const classStat = (statRes as (StatCard | null)[]).find((s) => s?.label === "Class");
+    setMyClassName(classStat?.value && classStat.value !== "Assigned" ? classStat.value : null);
 
     if (notifRes?.notifications) setNotifications(notifRes.notifications);
     else setNotifications([]);
@@ -461,6 +468,12 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between gap-4">
                     <dt className="text-sm text-zinc-500">School</dt>
                     <dd className="text-right text-sm font-medium text-zinc-900">{displaySchoolName}</dd>
+                  </div>
+                ) : null}
+                {user?.role === "STUDENT" ? (
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-sm text-zinc-500">Class</dt>
+                    <dd className="text-right text-sm font-medium text-zinc-900">{myClassName || (user.classId ? "Assigned" : "Not assigned")}</dd>
                   </div>
                 ) : null}
 

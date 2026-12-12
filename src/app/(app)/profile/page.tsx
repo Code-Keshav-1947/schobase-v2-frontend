@@ -1,12 +1,28 @@
 ﻿"use client";
 
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { roleLabel } from "@/lib/nav";
 import { formatDate } from "@/lib/format";
 
+type ClassInfo = { id: string; name: string };
+
 export default function ProfilePage() {
   const { user } = useAuth();
+  const [classInfo, setClassInfo] = useState<ClassInfo | null>(null);
+
+  useEffect(() => {
+    if (!user?.classId) return;
+    let cancelled = false;
+    api<ClassInfo>(`/api/classes/${user.classId}`)
+      .then((c) => { if (!cancelled) setClassInfo(c); })
+      .catch(() => { if (!cancelled) setClassInfo(null); });
+    return () => { cancelled = true; };
+  }, [user?.classId]);
+
+  const resolvedClassName = !user?.classId ? "Not assigned" : (classInfo?.name || "Assigned");
 
   return (
     <div className="space-y-6">
@@ -50,7 +66,7 @@ export default function ProfilePage() {
             </div>
             <div className="flex items-start justify-between gap-4">
               <dt className="text-sm text-zinc-500">Class</dt>
-              <dd className="text-right text-sm font-medium text-zinc-900">{user?.classId ? "Assigned" : "Not assigned"}</dd>
+              <dd className="text-right text-sm font-medium text-zinc-900">{resolvedClassName}</dd>
             </div>
           </dl>
         </section>
