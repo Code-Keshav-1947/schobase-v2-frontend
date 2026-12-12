@@ -104,6 +104,16 @@ export default function AttendancePage() {
     }
   }, [classes, selectedClassId]);
 
+  function normalizeDateInput(value: string) {
+    const v = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    const m = v.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    const m2 = v.match(/^(\d{4})[-/](\d{2})[-/](\d{2})$/);
+    if (m2) return `${m2[1]}-${m2[2]}-${m2[3]}`;
+    return v;
+  }
+
   const loadRoster = useCallback(async () => {
     if (!user || !isStaff || !selectedClassId) { setStudents([]); setMarks({}); return; }
     setLoadingRoster(true);
@@ -115,14 +125,17 @@ export default function AttendancePage() {
       setStudents(list);
 
       // prefill from existing attendance for date
+      const normalizedDate = normalizeDateInput(date);
       const existing: Record<string, { status: AttendanceStatus; note: string }> = {};
-      try {
-        const existingRes = await api<{ records: AttendanceRecord[] }>(`/api/attendance/class/${selectedClassId}?date=${encodeURIComponent(date)}`);
-        for (const r of (existingRes.records || [])) {
-          existing[r.studentId] = { status: r.status, note: r.note || "" };
+      if (/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
+        try {
+          const existingRes = await api<{ records: AttendanceRecord[] }>(`/api/attendance/class/${selectedClassId}?date=${encodeURIComponent(normalizedDate)}`);
+          for (const r of (existingRes.records || [])) {
+            existing[r.studentId] = { status: r.status, note: r.note || "" };
+          }
+        } catch {
+          // no existing or not accessible; ignore
         }
-      } catch {
-        // no existing or not accessible; ignore
       }
 
       const next: Record<string, { status: AttendanceStatus; note: string }> = {};
@@ -168,13 +181,18 @@ export default function AttendancePage() {
   async function onSaveAttendance(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedClassId || students.length === 0) return;
+    const normalizedDate = normalizeDateInput(date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
+      setSaveError("Please select a valid date.");
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     setSaveMsg(null);
     try {
       const payload = {
         classId: selectedClassId,
-        date,
+        date: normalizedDate,
         records: students.map((s) => ({
           studentId: s.id,
           status: marks[s.id]?.status || "PRESENT",
@@ -185,6 +203,7 @@ export default function AttendancePage() {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if (normalizedDate !== date) setDate(normalizedDate);
       setSaveMsg(res.message || `Attendance saved for ${students.length} students.`);
       await loadRecords();
       await loadRoster();
