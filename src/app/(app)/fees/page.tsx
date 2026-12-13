@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
 type FeeStatus = "UNPAID" | "PARTIAL" | "PAID";
+type FeeCategory = "TUITION" | "TRANSPORT" | "OTHER";
 type ClassItem = { id: string; name: string };
 type StudentItem = { id: string; name: string; classId: string; user?: { username?: string; email?: string } };
 
@@ -26,9 +27,12 @@ type FeeItem = {
   id: string;
   title: string;
   description?: string | null;
+  category: FeeCategory;
+  billingMonth?: string | null;
   amount: number;
   paidAmount: number;
   balance: number;
+  pending?: number;
   status: FeeStatus;
   dueDate?: string | null;
   classId?: string | null;
@@ -39,10 +43,45 @@ type FeeItem = {
   payments?: FeePayment[];
 };
 
-type FeeSummary = { totalAmount: number; paidAmount: number; balance: number };
+type CategoryTotals = { totalAmount: number; paidAmount: number; balance: number };
+type FeeSummary = {
+  totalAmount: number;
+  paidAmount: number;
+  pending?: number;
+  balance: number;
+  byCategory?: Record<FeeCategory, CategoryTotals>;
+};
 type FeesResponse = { fees: FeeItem[]; summary?: FeeSummary; meta?: { total?: number; totalPages?: number } };
 
-const emptyForm = { title: "", classId: "", studentId: "", amount: "", dueDate: "", description: "" };
+const feeCategories: { value: FeeCategory; label: string }[] = [
+  { value: "TUITION", label: "Tuition" },
+  { value: "TRANSPORT", label: "Transport" },
+  { value: "OTHER", label: "Other" },
+];
+
+const categoryStyles: Record<FeeCategory, string> = {
+  TUITION: "bg-indigo-50 text-indigo-700",
+  TRANSPORT: "bg-teal-50 text-teal-700",
+  OTHER: "bg-zinc-100 text-zinc-700",
+};
+
+function categoryLabel(value: FeeCategory) {
+  return feeCategories.find((item) => item.value === value)?.label || "Other";
+}
+
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatMonth(value?: string | null) {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return "—";
+  const [year, month] = value.split("-");
+  const date = new Date(Number(year), Number(month) - 1, 1);
+  return date.toLocaleString(undefined, { month: "long", year: "numeric" });
+}
+
+const emptyForm = { title: "", classId: "", studentId: "", category: "TUITION" as FeeCategory, billingMonth: currentMonth(), amount: "", dueDate: "", description: "" };
 const emptyPayment = { amount: "", method: "CASH", reference: "", note: "" };
 
 const moneyFormatter = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -90,6 +129,8 @@ export default function FeesPage() {
   const [q, setQ] = useState("");
   const [filterClassId, setFilterClassId] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [filterMonth, setFilterMonth] = useState("");
 
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -142,6 +183,8 @@ export default function FeesPage() {
       if (q) qs.set("search", q);
       if (filterClassId && isStaff) qs.set("classId", filterClassId);
       if (filterStatus) qs.set("status", filterStatus);
+      if (filterCategory) qs.set("category", filterCategory);
+      if (filterMonth) qs.set("billingMonth", filterMonth);
       const res = await api<FeesResponse>(`/api/fees?${qs.toString()}`);
       setItems(res.fees || []);
       setSummary(res.summary || null);
@@ -154,7 +197,7 @@ export default function FeesPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, page, q, filterClassId, filterStatus, isStaff]);
+  }, [user, page, q, filterClassId, filterStatus, filterCategory, filterMonth, isStaff]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 0);
@@ -206,6 +249,8 @@ export default function FeesPage() {
           title: form.title.trim(),
           classId: assignMode === "student" ? undefined : form.classId,
           studentId: assignMode === "student" ? form.studentId : undefined,
+          category: form.category,
+          billingMonth: form.billingMonth || null,
           amount,
           dueDate: form.dueDate || null,
           description: form.description.trim() || null,
@@ -345,6 +390,23 @@ export default function FeesPage() {
               <option value="PARTIAL">Partial</option>
               <option value="PAID">Paid</option>
             </select>
+            <select
+              value={filterCategory}
+              onChange={(e) => { setPage(1); setFilterCategory(e.target.value); }}
+              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">All categories</option>
+              {feeCategories.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+            <input
+              type="month"
+              value={filterMonth}
+              onChange={(e) => { setPage(1); setFilterMonth(e.target.value); }}
+              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm"
+              aria-label="Filter by month"
+            />
             {canManage ? (
               <button
                 onClick={() => { if (showForm) closeForm(); else openCreate(); }}
@@ -361,10 +423,37 @@ export default function FeesPage() {
       {notice ? <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div> : null}
 
       {summary ? (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryCard label="Total billed" value={formatMoney(summary.totalAmount)} />
-          <SummaryCard label="Collected" value={formatMoney(summary.paidAmount)} tone="positive" />
-          <SummaryCard label="Outstanding" value={formatMoney(summary.balance)} tone={summary.balance > 0 ? "warning" : "positive"} />
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SummaryCard label="Total billed" value={formatMoney(summary.totalAmount)} />
+            <SummaryCard label="Collected" value={formatMoney(summary.paidAmount)} tone="positive" />
+            <SummaryCard
+              label="Pending fees"
+              value={formatMoney(summary.pending ?? summary.balance)}
+              tone={(summary.pending ?? summary.balance) > 0 ? "warning" : "positive"}
+            />
+          </div>
+          {summary.byCategory ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              {feeCategories.map(({ value, label }) => {
+                const totals = summary.byCategory?.[value];
+                return (
+                  <div key={value} className="rounded-2xl border border-zinc-200 bg-white px-5 py-4 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${categoryStyles[value]}`}>{label}</span>
+                      <span className="text-xs text-zinc-500">{formatMoney(totals?.totalAmount)}</span>
+                    </div>
+                    <p className="mt-2 text-sm text-zinc-600">
+                      Paid {formatMoney(totals?.paidAmount)} · Pending{" "}
+                      <span className={(totals?.balance || 0) > 0 ? "font-medium text-amber-700" : "font-medium text-emerald-700"}>
+                        {formatMoney(totals?.balance)}
+                      </span>
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -437,6 +526,18 @@ export default function FeesPage() {
               </label>
             ) : null}
             <label className="block text-sm">
+              <span className="mb-1.5 block font-medium text-zinc-800">Fee type *</span>
+              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as FeeCategory })} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900">
+                {feeCategories.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label} fees</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1.5 block font-medium text-zinc-800">Billing month *</span>
+              <input required type="month" value={form.billingMonth} onChange={(e) => setForm({ ...form, billingMonth: e.target.value })} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" />
+            </label>
+            <label className="block text-sm">
               <span className="mb-1.5 block font-medium text-zinc-800">Due date (optional)</span>
               <input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" />
             </label>
@@ -477,6 +578,9 @@ export default function FeesPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-semibold text-zinc-950">{fee.title}</p>
+                        <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${categoryStyles[fee.category] || categoryStyles.OTHER}`}>
+                          {categoryLabel(fee.category)}
+                        </span>
                         <StatusBadge status={fee.status} />
                         {fee.class?.name ? <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-700">{fee.class.name}</span> : null}
                       </div>
@@ -486,6 +590,7 @@ export default function FeesPage() {
                       </p>
                       {fee.description ? <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-600">{fee.description}</p> : null}
                       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+                        <span>Month: {formatMonth(fee.billingMonth)}</span>
                         <span>Due: {formatDate(fee.dueDate)}</span>
                         <span>Created: {formatDate(fee.createdAt)}</span>
                       </div>
