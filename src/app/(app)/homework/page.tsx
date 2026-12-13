@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/format";
 
 type ClassItem = { id: string; name: string };
 type MySubmission = { id: string; completedAt?: string | null; note?: string | null } | null;
+type PendingAsset = { publicId: string; resourceType: string; url: string };
 type HomeworkItem = {
   id: string;
   title: string;
@@ -44,6 +45,84 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function attachmentKind(url: string): "image" | "pdf" | "video" | "file" {
+  const clean = url.split("?")[0].split("#")[0].toLowerCase();
+  const ext = clean.match(/\.([a-z0-9]+)$/)?.[1] || "";
+  if (ext === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp"].includes(ext) || clean.includes("/image/upload/")) return "image";
+  if (["mp4", "webm", "mov", "m4v"].includes(ext) || clean.includes("/video/upload/")) return "video";
+  return "file";
+}
+
+// Cloudinary can render a PDF page as an image (works even where embedded PDF viewers are blocked).
+function pdfPreviewUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.hostname === "res.cloudinary.com" && u.pathname.includes("/image/upload/")) {
+      const path = u.pathname
+        .replace("/image/upload/", "/image/upload/pg_1/")
+        .replace(/\.pdf$/i, ".jpg");
+      return u.origin + path + u.search;
+    }
+  } catch {
+    // not a URL; ignore
+  }
+  return null;
+}
+
+function attachmentName(url: string) {
+  try {
+    const path = new URL(url).pathname;
+    const last = decodeURIComponent(path.split("/").filter(Boolean).pop() || "");
+    return last || "Attachment";
+  } catch {
+    return "Attachment";
+  }
+}
+
+function AttachmentPreview({ url, onRemove }: { url: string; onRemove?: () => void }) {
+  const kind = attachmentKind(url);
+  const name = attachmentName(url);
+  const pdfPreview = kind === "pdf" ? pdfPreviewUrl(url) : null;
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      {kind === "image" ? (
+        <a href={url} target="_blank" rel="noreferrer" className="block bg-zinc-50">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt={name} className="max-h-64 w-full object-contain" loading="lazy" />
+        </a>
+      ) : kind === "video" ? (
+        <video src={url} controls className="max-h-64 w-full bg-black" />
+      ) : kind === "pdf" ? (
+        pdfPreview ? (
+          <a href={url} target="_blank" rel="noreferrer" className="block bg-zinc-50">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={pdfPreview} alt={`${name} - first page`} className="max-h-72 w-full object-contain" loading="lazy" />
+          </a>
+        ) : (
+          <div className="flex items-center gap-3 px-4 py-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-50 text-[11px] font-semibold text-red-600">PDF</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-zinc-800">{name}</span>
+            <a href={url} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-medium text-zinc-800 underline underline-offset-2">Open</a>
+          </div>
+        )
+      ) : (
+        <div className="flex items-center gap-3 px-4 py-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-[11px] font-semibold text-zinc-600">FILE</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-zinc-800">{name}</span>
+          <a href={url} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-medium text-zinc-800 underline underline-offset-2">Open</a>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-zinc-100 px-4 py-2">
+        <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-xs text-zinc-600 hover:text-zinc-900">{name}</a>
+        {onRemove ? (
+          <button type="button" onClick={onRemove} className="shrink-0 text-xs font-medium text-zinc-500 hover:text-red-600">Remove</button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export default function HomeworkPage() {
   const { user } = useAuth();
   const isStaff = user?.role === "ADMIN" || user?.role === "SCHOOL_ADMIN" || user?.role === "TEACHER";
@@ -68,6 +147,7 @@ export default function HomeworkPage() {
   const [savingSubmissionId, setSavingSubmissionId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingAsset, setPendingAsset] = useState<PendingAsset | null>(null);
 
   useEffect(() => { const t = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
 
@@ -112,7 +192,35 @@ export default function HomeworkPage() {
     return classes.find((c) => c.id === classId)?.name || fallback || "Class";
   }, [classes]);
 
+  async function deleteUploadedAsset(asset: PendingAsset) {
+    try {
+      await api("/api/uploads/homework-attachment", {
+        method: "DELETE",
+        body: JSON.stringify({ publicId: asset.publicId, resourceType: asset.resourceType }),
+      });
+    } catch {
+      // Best-effort cleanup: if this fails the asset simply stays in Cloudinary.
+    }
+  }
+
+  function discardPendingAsset() {
+    const pending = pendingAsset;
+    if (!pending) return;
+    setPendingAsset(null);
+    void deleteUploadedAsset(pending);
+  }
+
+  function closeForm() {
+    discardPendingAsset();
+    setEditing(null);
+    setForm(empty);
+    setFormError(null);
+    setUploadError(null);
+    setShowForm(false);
+  }
+
   function openCreate() {
+    discardPendingAsset();
     setEditing(null);
     setForm({ ...empty, classId: filterClassId || classes[0]?.id || "" });
     setFormError(null);
@@ -120,6 +228,7 @@ export default function HomeworkPage() {
     setShowForm(true);
   }
   function openEdit(h: HomeworkItem) {
+    discardPendingAsset();
     setEditing(h);
     setForm({ title: h.title || "", description: h.description || "", classId: h.classId || "", dueDate: toDateInput(h.dueDate), resourceUrl: h.resourceUrl || "" });
     setFormError(null);
@@ -137,11 +246,14 @@ export default function HomeworkPage() {
     setUploading(true);
     try {
       const fileData = await readFileAsDataUrl(file);
-      const res = await api<{ url: string }>("/api/uploads/homework-attachment", {
+      const res = await api<{ url: string; publicId: string; resourceType: string }>("/api/uploads/homework-attachment", {
         method: "POST",
         body: JSON.stringify({ fileName: file.name, fileData }),
       });
+      const previous = pendingAsset;
+      setPendingAsset({ publicId: res.publicId, resourceType: res.resourceType, url: res.url });
       setForm((prev) => ({ ...prev, resourceUrl: res.url }));
+      if (previous && previous.url !== res.url) void deleteUploadedAsset(previous);
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Failed to upload file.");
     } finally {
@@ -166,6 +278,15 @@ export default function HomeworkPage() {
         await api(`/api/homework/${editing.id}`, { method: "PUT", body: JSON.stringify(payload) });
       } else {
         await api("/api/homework", { method: "POST", body: JSON.stringify(payload) });
+      }
+      // The uploaded asset is now referenced by the saved homework, so keep it.
+      // If the URL was changed manually, remove the unused upload.
+      if (pendingAsset) {
+        if (pendingAsset.url === form.resourceUrl.trim()) {
+          setPendingAsset(null);
+        } else {
+          discardPendingAsset();
+        }
       }
       setShowForm(false);
       setEditing(null);
@@ -219,7 +340,7 @@ export default function HomeworkPage() {
                 {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             ) : null}
-            {isStaff ? <button onClick={() => { if (showForm && !editing) setShowForm(false); else openCreate(); }} className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800">{showForm && !editing ? "Close" : "Add homework"}</button> : null}
+            {isStaff ? <button onClick={() => { if (showForm && !editing) closeForm(); else openCreate(); }} className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800">{showForm && !editing ? "Close" : "Add homework"}</button> : null}
           </div>
         }
       />
@@ -268,10 +389,13 @@ export default function HomeworkPage() {
               {uploading ? <p className="mt-2 text-xs text-zinc-600">Uploading file...</p> : null}
               {uploadError ? <p className="mt-2 text-xs text-red-600">{uploadError}</p> : null}
               {form.resourceUrl ? (
-                <div className="mt-2 flex items-center gap-3 text-xs">
-                  <a href={form.resourceUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-800 underline underline-offset-2">Open attached file/link</a>
-                  <button type="button" onClick={() => setForm({ ...form, resourceUrl: "" })} className="text-zinc-500 hover:text-zinc-800">Remove</button>
-                </div>
+                <AttachmentPreview
+                  url={form.resourceUrl}
+                  onRemove={() => {
+                    if (pendingAsset?.url === form.resourceUrl) discardPendingAsset();
+                    setForm({ ...form, resourceUrl: "" });
+                  }}
+                />
               ) : null}
             </div>
             <label className="block text-sm sm:col-span-2">
@@ -280,7 +404,7 @@ export default function HomeworkPage() {
             </label>
             <div className="sm:col-span-2 flex items-center gap-3">
               <button type="submit" disabled={saving || uploading} className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60">{saving ? "Saving..." : editing ? "Save changes" : "Create homework"}</button>
-              <button type="button" onClick={() => { setShowForm(false); setEditing(null); }} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancel</button>
+              <button type="button" onClick={closeForm} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancel</button>
             </div>
           </form>
         </div>
@@ -313,8 +437,8 @@ export default function HomeworkPage() {
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
                       <span>Due: {h.dueDate ? formatDate(h.dueDate) : "No due date"}</span>
                       <span>Posted: {formatDate(h.createdAt)}</span>
-                      {h.resourceUrl ? <a href={h.resourceUrl} target="_blank" rel="noreferrer" className="font-medium text-zinc-800 underline underline-offset-2">Open attachment</a> : null}
                     </div>
+                    {h.resourceUrl ? <AttachmentPreview url={h.resourceUrl} /> : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {isStudent ? (
