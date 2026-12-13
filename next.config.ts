@@ -1,6 +1,13 @@
 ﻿import type { NextConfig } from "next";
 
-const backendUrl = (process.env.BACKEND_URL || "http://localhost:3000").replace(/\/$/, "");
+const rawUrl = (process.env.BACKEND_URL || "http://localhost:3000")
+  .trim()
+  .replace(/\/+$/, "");
+
+const backendUrl =
+  rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+    ? rawUrl
+    : `https://${rawUrl}`;
 
 const nextConfig: NextConfig = {
   async rewrites() {
