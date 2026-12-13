@@ -26,6 +26,29 @@ type AttendanceListResponse = {
   meta?: { total?: number; page?: number; totalPages?: number; limit?: number };
 };
 
+type AttendanceCounts = {
+  total: number;
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  attendanceRate: number;
+};
+
+type AnalyticsStudentRow = AttendanceCounts & {
+  student: { id: string; name?: string; username?: string | null; email?: string | null };
+  class?: { id: string; name: string } | null;
+  months: string[];
+};
+
+type AnalyticsResponse = {
+  filters: { schoolId?: string | null; classId?: string | null; studentId?: string | null; from?: string | null; to?: string | null };
+  summary: AttendanceCounts;
+  byMonth: (AttendanceCounts & { month: string })[];
+  students: AnalyticsStudentRow[];
+  totalStudents: number;
+};
+
 const STATUSES: AttendanceStatus[] = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
 function formatDateOnly(value?: string | null) {
@@ -41,6 +64,17 @@ function todayIso() {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function startOfMonthIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+function formatMonthLabel(value: string) {
+  if (!/^\d{4}-\d{2}$/.test(value)) return value;
+  const [year, month] = value.split("-");
+  return new Date(Number(year), Number(month) - 1, 1).toLocaleString(undefined, { month: "short", year: "numeric" });
 }
 
 function statusBadge(status: AttendanceStatus) {

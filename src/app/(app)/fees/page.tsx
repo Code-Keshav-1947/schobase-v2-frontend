@@ -40,6 +40,7 @@ type FeeItem = {
   createdAt?: string;
   student?: { id: string; name: string; user?: { username?: string; email?: string } };
   class?: { id: string; name: string } | null;
+  school?: { id: string; name: string } | null;
   payments?: FeePayment[];
 };
 
@@ -52,6 +53,36 @@ type FeeSummary = {
   byCategory?: Record<FeeCategory, CategoryTotals>;
 };
 type FeesResponse = { fees: FeeItem[]; summary?: FeeSummary; meta?: { total?: number; totalPages?: number } };
+
+type ReportFee = {
+  id: string;
+  title: string;
+  category: FeeCategory;
+  billingMonth?: string | null;
+  amount: number;
+  paidAmount: number;
+  pending: number;
+  status: FeeStatus;
+};
+
+type ReportRow = {
+  student: { id: string; name: string; username?: string | null; email?: string | null };
+  class?: { id: string; name: string } | null;
+  feeCount: number;
+  totalAmount: number;
+  paidAmount: number;
+  pending: number;
+  months: string[];
+  fees: ReportFee[];
+};
+
+type ReportResponse = {
+  rows: ReportRow[];
+  summary: { students: number; pendingFees: number; totalAmount: number; paidAmount: number; pending: number };
+  filters: Record<string, string | null>;
+};
+
+type Receipt = { fee: FeeItem; payment: FeePayment };
 
 const feeCategories: { value: FeeCategory; label: string }[] = [
   { value: "TUITION", label: "Tuition" },
@@ -147,6 +178,12 @@ export default function FeesPage() {
   const [paymentForm, setPaymentForm] = useState(emptyPayment);
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [report, setReport] = useState<ReportResponse | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300);
@@ -351,6 +388,80 @@ export default function FeesPage() {
     }
   }
 
+  async function openReport() {
+    setReportOpen(true);
+    setReceipt(null);
+    setReportLoading(true);
+    setReportError(null);
+    try {
+      const qs = new URLSearchParams();
+      if (q) qs.set("search", q);
+      if (filterClassId && isStaff) qs.set("classId", filterClassId);
+      if (filterCategory) qs.set("category", filterCategory);
+      if (filterMonth) qs.set("billingMonth", filterMonth);
+      const res = await api<ReportResponse>(`/api/fees/report/pending?${qs.toString()}`);
+      setReport(res);
+    } catch (e) {
+      setReport(null);
+      setReportError(e instanceof Error ? e.message : "Failed to load the pending-fees report.");
+    } finally {
+      setReportLoading(false);
+    }
+  }
+
+  function closeReport() {
+    setReportOpen(false);
+    setReport(null);
+    setReportError(null);
+  }
+
+  function openReceipt(fee: FeeItem, payment: FeePayment) {
+    setReportOpen(false);
+    setReport(null);
+    setReceipt({ fee, payment });
+  }
+
+  function closeReceipt() {
+    setReceipt(null);
+  }
+
+  function downloadReportCsv() {
+    if (!report) return;
+    const escape = (value: unknown) => {
+      const text = value === null || value === undefined ? "" : String(value);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const header = ["Student", "Username", "Email", "Class", "Months", "Fees", "Total billed", "Paid", "Pending"];
+    const lines = report.rows.map((row) => [
+      row.student.name,
+      row.student.username || "",
+      row.student.email || "",
+      row.class?.name || "",
+      row.months.join(" "),
+      row.feeCount,
+      row.totalAmount.toFixed(2),
+      row.paidAmount.toFixed(2),
+      row.pending.toFixed(2),
+    ]);
+    const csv = [header, ...lines].map((line) => line.map(escape).join(",")).join("\r\n");
+    const blob = new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const monthPart = filterMonth || "all-months";
+    link.href = url;
+    link.download = `pending-fees-${monthPart}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  const reportFilterText = [
+    filterMonth ? formatMonth(filterMonth) : "All months",
+    filterCategory ? `${categoryLabel(filterCategory as FeeCategory)} fees` : "All fee types",
+    filterClassId ? classes.find((c) => c.id === filterClassId)?.name || "Selected class" : "All classes",
+  ].join(" · ");
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -407,6 +518,14 @@ export default function FeesPage() {
               className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm"
               aria-label="Filter by month"
             />
+            {isStaff ? (
+              <button
+                onClick={() => void openReport()}
+                className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                Pending report
+              </button>
+            ) : null}
             {canManage ? (
               <button
                 onClick={() => { if (showForm) closeForm(); else openCreate(); }}
@@ -635,9 +754,12 @@ export default function FeesPage() {
                                         {payment.recordedByUser?.username ? ` · by ${payment.recordedByUser.username}` : ""}
                                       </p>
                                     </div>
-                                    {canManage ? (
-                                      <button onClick={() => void onDeletePayment(fee.id, payment.id)} className="self-start text-xs font-medium text-red-600 hover:text-red-700 sm:self-auto">Remove</button>
-                                    ) : null}
+                                    <div className="flex items-center gap-3 self-start sm:self-auto">
+                                      <button onClick={() => openReceipt(current, payment)} className="text-xs font-medium text-zinc-700 hover:text-zinc-900">Receipt</button>
+                                      {canManage ? (
+                                        <button onClick={() => void onDeletePayment(fee.id, payment.id)} className="text-xs font-medium text-red-600 hover:text-red-700">Remove</button>
+                                      ) : null}
+                                    </div>
                                   </li>
                                 ))}
                               </ul>
@@ -695,6 +817,197 @@ export default function FeesPage() {
         </div>
         <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
       </div>
+
+      {reportOpen ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4">
+          <div id="print-report" className="mt-10 w-full max-w-4xl rounded-2xl bg-white shadow-xl print:mt-0 print:max-w-none print:shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 p-5 print:hidden">
+              <div>
+                <h2 className="text-lg font-semibold text-zinc-950">Pending fees report</h2>
+                <p className="mt-1 text-sm text-zinc-600">{reportFilterText}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={downloadReportCsv} disabled={!report} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50">
+                  Export CSV
+                </button>
+                <button onClick={() => window.print()} disabled={!report} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50">
+                  Print / PDF
+                </button>
+                <button onClick={closeReport} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800">
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5">
+              {reportError ? <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{reportError}</div> : null}
+              {reportLoading ? <p className="text-sm text-zinc-500">Loading report...</p> : null}
+              {report && !reportLoading ? (
+                <div className="space-y-4">
+                  <div className="hidden print:block">
+                    <h1 className="text-xl font-semibold text-zinc-950">Pending fees report</h1>
+                    <p className="text-sm text-zinc-600">{reportFilterText}</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-zinc-200 px-4 py-3">
+                      <p className="text-xs uppercase tracking-wide text-zinc-500">Students</p>
+                      <p className="mt-1 text-lg font-semibold text-zinc-950">{report.summary.students}</p>
+                    </div>
+                    <div className="rounded-xl border border-zinc-200 px-4 py-3">
+                      <p className="text-xs uppercase tracking-wide text-zinc-500">Pending fees</p>
+                      <p className="mt-1 text-lg font-semibold text-zinc-950">{report.summary.pendingFees}</p>
+                    </div>
+                    <div className="rounded-xl border border-zinc-200 px-4 py-3">
+                      <p className="text-xs uppercase tracking-wide text-zinc-500">Total billed</p>
+                      <p className="mt-1 text-lg font-semibold text-zinc-950">{formatMoney(report.summary.totalAmount)}</p>
+                    </div>
+                    <div className="rounded-xl border border-zinc-200 px-4 py-3">
+                      <p className="text-xs uppercase tracking-wide text-zinc-500">Pending amount</p>
+                      <p className={`mt-1 text-lg font-semibold ${report.summary.pending > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                        {formatMoney(report.summary.pending)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {report.rows.length === 0 ? (
+                    <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                      No pending fees for the selected filters.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-zinc-200">
+                      <table className="w-full min-w-[640px] text-sm">
+                        <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+                          <tr>
+                            <th className="px-4 py-2 font-medium">Student</th>
+                            <th className="px-4 py-2 font-medium">Class</th>
+                            <th className="px-4 py-2 font-medium">Months</th>
+                            <th className="px-4 py-2 text-right font-medium">Fees</th>
+                            <th className="px-4 py-2 text-right font-medium">Billed</th>
+                            <th className="px-4 py-2 text-right font-medium">Paid</th>
+                            <th className="px-4 py-2 text-right font-medium">Pending</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-100">
+                          {report.rows.map((row) => (
+                            <tr key={row.student.id}>
+                              <td className="px-4 py-2">
+                                <p className="font-medium text-zinc-900">{row.student.name}</p>
+                                {row.student.username ? <p className="text-xs text-zinc-500">{row.student.username}</p> : null}
+                              </td>
+                              <td className="px-4 py-2 text-zinc-600">{row.class?.name || "—"}</td>
+                              <td className="px-4 py-2 text-zinc-600">{row.months.length ? row.months.map((m) => formatMonth(m)).join(", ") : "—"}</td>
+                              <td className="px-4 py-2 text-right text-zinc-600">{row.feeCount}</td>
+                              <td className="px-4 py-2 text-right text-zinc-700">{formatMoney(row.totalAmount)}</td>
+                              <td className="px-4 py-2 text-right text-zinc-700">{formatMoney(row.paidAmount)}</td>
+                              <td className="px-4 py-2 text-right font-medium text-amber-700">{formatMoney(row.pending)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t border-zinc-200 bg-zinc-50">
+                          <tr>
+                            <td className="px-4 py-2 font-medium text-zinc-700" colSpan={4}>Total</td>
+                            <td className="px-4 py-2 text-right font-medium text-zinc-900">{formatMoney(report.summary.totalAmount)}</td>
+                            <td className="px-4 py-2 text-right font-medium text-zinc-900">{formatMoney(report.summary.paidAmount)}</td>
+                            <td className="px-4 py-2 text-right font-semibold text-amber-700">{formatMoney(report.summary.pending)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {receipt ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4">
+          <div id="print-receipt" className="mt-10 w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl print:mt-0 print:max-w-none print:shadow-none">
+            <div className="flex justify-end gap-2 print:hidden">
+              <button onClick={() => window.print()} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
+                Print / Save PDF
+              </button>
+              <button onClick={closeReceipt} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800">
+                Close
+              </button>
+            </div>
+
+            <div className="border-b border-zinc-200 pb-4 text-center">
+              <p className="text-xs font-medium uppercase tracking-widest text-zinc-500">Payment receipt</p>
+              <h2 className="mt-1 text-lg font-semibold text-zinc-950">{receipt.fee.school?.name || "School"}</h2>
+              <p className="mt-1 text-xs text-zinc-500">Receipt #{receipt.payment.id.slice(-8).toUpperCase()}</p>
+            </div>
+
+            <dl className="mt-4 space-y-2 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-zinc-500">Date</dt>
+                <dd className="text-right font-medium text-zinc-900">{formatDate(receipt.payment.paidAt)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-zinc-500">Student</dt>
+                <dd className="text-right font-medium text-zinc-900">
+                  {receipt.fee.student?.name || "Student"}
+                  {receipt.fee.student?.user?.username ? <span className="block text-xs font-normal text-zinc-500">{receipt.fee.student.user.username}</span> : null}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-zinc-500">Class</dt>
+                <dd className="text-right text-zinc-900">{receipt.fee.class?.name || "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-zinc-500">Fee</dt>
+                <dd className="text-right text-zinc-900">
+                  {receipt.fee.title}
+                  <span className="block text-xs text-zinc-500">{categoryLabel(receipt.fee.category)} · {formatMonth(receipt.fee.billingMonth)}</span>
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-zinc-500">Method</dt>
+                <dd className="text-right text-zinc-900">{receipt.payment.method.replace(/_/g, " ")}</dd>
+              </div>
+              {receipt.payment.reference ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-zinc-500">Reference</dt>
+                  <dd className="text-right text-zinc-900">{receipt.payment.reference}</dd>
+                </div>
+              ) : null}
+              {receipt.payment.note ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-zinc-500">Note</dt>
+                  <dd className="text-right text-zinc-900">{receipt.payment.note}</dd>
+                </div>
+              ) : null}
+            </dl>
+
+            <div className="mt-4 rounded-xl bg-zinc-50 p-4 text-sm">
+              <div className="flex justify-between">
+                <span className="text-zinc-600">Amount paid</span>
+                <span className="text-base font-semibold text-zinc-950">{formatMoney(receipt.payment.amount)}</span>
+              </div>
+              <div className="mt-2 flex justify-between text-xs text-zinc-500">
+                <span>Fee total</span>
+                <span>{formatMoney(receipt.fee.amount)}</span>
+              </div>
+              <div className="mt-1 flex justify-between text-xs text-zinc-500">
+                <span>Paid to date</span>
+                <span>{formatMoney(receipt.fee.paidAmount)}</span>
+              </div>
+              <div className="mt-1 flex justify-between text-xs text-zinc-500">
+                <span>Balance</span>
+                <span className={receipt.fee.balance > 0 ? "font-medium text-amber-700" : "font-medium text-emerald-700"}>{formatMoney(receipt.fee.balance)}</span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex justify-between text-xs text-zinc-500">
+              <span>{receipt.payment.recordedByUser?.username ? `Received by ${receipt.payment.recordedByUser.username}` : "Received"}</span>
+              <span>Generated {formatDate(new Date().toISOString())}</span>
+            </div>
+            <p className="mt-4 text-center text-xs text-zinc-400">Thank you for your payment.</p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

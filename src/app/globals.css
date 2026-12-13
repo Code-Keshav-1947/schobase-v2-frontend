@@ -16,3 +16,25 @@ body {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  #print-report,
+  #print-report *,
+  #print-receipt,
+  #print-receipt * {
+    visibility: visible;
+  }
+
+  #print-report,
+  #print-receipt {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    box-shadow: none !important;
+  }
+}
