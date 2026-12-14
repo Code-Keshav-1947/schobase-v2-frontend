@@ -8,14 +8,16 @@ import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
 import { Pagination } from "@/components/pagination";
 
-type ClassItem = { id: string; name: string; schoolId?: string; createdAt?: string };
+type ClassItem = { id: string; name: string; schoolId?: string; academicYearId?: string | null; academicYear?: { id: string; name: string } | null; createdAt?: string };
 type School = { id: string; name: string };
-const empty = { name: "", schoolId: "" };
+type AcademicYear = { id: string; name: string; isCurrent?: boolean };
+const empty = { name: "", schoolId: "", academicYearId: "" };
 
 export default function ClassesPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<ClassItem[]>([]);
   const [schools, setSchools] = useState<School[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -58,8 +60,20 @@ export default function ClassesPage() {
     api<{ schools: School[] }>("/api/schools?limit=100&page=1").then((r) => setSchools(r.schools || [])).catch(() => {});
   }, [user]);
 
+  useEffect(() => {
+    const schoolId = user?.role === "ADMIN" ? (form.schoolId || "") : (user?.schoolId || "");
+    if (!user || !schoolId) return;
+    let cancelled = false;
+    api<{ academicYears: AcademicYear[] }>(`/api/academic/years?schoolId=${encodeURIComponent(schoolId)}&page=1&limit=100`)
+      .then((r) => { if (!cancelled) setAcademicYears(r.academicYears || []); })
+      .catch(() => { if (!cancelled) setAcademicYears([]); });
+    return () => { cancelled = true; };
+  }, [user, form.schoolId]);
+
+  const visibleAcademicYears = (user?.role === "ADMIN" ? (form.schoolId || "") : (user?.schoolId || "")) ? academicYears : [];
+
   function openCreate() { setEditing(null); setForm(empty); setFormError(null); setShowForm(true); }
-  function openEdit(c: ClassItem) { setEditing(c); setForm({ name: c.name || "", schoolId: c.schoolId || "" }); setFormError(null); setShowForm(true); }
+  function openEdit(c: ClassItem) { setEditing(c); setForm({ name: c.name || "", schoolId: c.schoolId || "", academicYearId: c.academicYearId || "" }); setFormError(null); setShowForm(true); }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -69,17 +83,13 @@ export default function ClassesPage() {
       const schoolId = user.role === "ADMIN" ? form.schoolId : (user.schoolId || "");
       if (!schoolId) throw new Error("School is required.");
       if (editing) {
-        const payload: Record<string, unknown> = {};
+        const payload: Record<string, unknown> = { schoolId };
         if (form.name.trim() && form.name.trim() !== editing.name) payload.name = form.name.trim();
-        // schoolId required by validation on update? schema allows optional but controller uses it; send when admin changed or always for safety
-        if (user.role === "ADMIN") payload.schoolId = schoolId;
-        else payload.schoolId = schoolId;
-        if (!payload.name && !editing) throw new Error("No changes to save.");
-        // ensure at least one field
-        if (Object.keys(payload).length === 0) throw new Error("No changes to save.");
+        if ((form.academicYearId || "") !== (editing.academicYearId || "")) payload.academicYearId = form.academicYearId || null;
+        if (Object.keys(payload).length === 1 && !payload.name && (form.academicYearId || "") === (editing.academicYearId || "")) throw new Error("No changes to save.");
         await api(`/api/classes/${editing.id}`, { method: "PUT", body: JSON.stringify(payload) });
       } else {
-        await api("/api/classes", { method: "POST", body: JSON.stringify({ name: form.name.trim(), schoolId }) });
+        await api("/api/classes", { method: "POST", body: JSON.stringify({ name: form.name.trim(), schoolId, ...(form.academicYearId ? { academicYearId: form.academicYearId } : {}) }) });
       }
       setShowForm(false); setEditing(null); setForm(empty);
       await load();
@@ -114,7 +124,7 @@ export default function ClassesPage() {
               <label className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">Class name *</span><input required value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900" /></label>
               {user?.role === "ADMIN" ? (
                 <label className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">School *</span>
-                  <select required value={form.schoolId} onChange={(e)=>setForm({...form,schoolId:e.target.value})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900">
+                  <select required value={form.schoolId} onChange={(e)=>setForm({...form,schoolId:e.target.value, academicYearId:""})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900">
                     <option value="">Select a school</option>
                     {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
@@ -122,6 +132,12 @@ export default function ClassesPage() {
               ) : (
                 <div className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">School</span><div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-zinc-700">{user?.schoolName || user?.schoolId || "Your school"}</div></div>
               )}
+              <label className="block text-sm"><span className="mb-1.5 block font-medium text-zinc-800">Academic year</span>
+                <select value={form.academicYearId} onChange={(e)=>setForm({...form,academicYearId:e.target.value})} className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 outline-none focus:border-zinc-900">
+                  <option value="">No academic year</option>
+                  {visibleAcademicYears.map((y) => <option key={y.id} value={y.id}>{y.name}{y.isCurrent ? " (current)" : ""}</option>)}
+                </select>
+              </label>
               <div className="sm:col-span-2 flex items-center gap-3">
                 <button type="submit" disabled={saving} className="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60">{saving ? "Saving..." : editing ? "Save changes" : "Create class"}</button>
                 <button type="button" onClick={() => { setShowForm(false); setEditing(null); }} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancel</button>
@@ -134,15 +150,16 @@ export default function ClassesPage() {
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-zinc-50 text-zinc-600"><tr>
-                <th className="px-4 py-3 font-medium">Class</th><th className="px-4 py-3 font-medium">School</th><th className="px-4 py-3 font-medium">Created</th><th className="px-4 py-3 font-medium text-right">Actions</th>
+                <th className="px-4 py-3 font-medium">Class</th><th className="px-4 py-3 font-medium">School</th><th className="px-4 py-3 font-medium">Academic year</th><th className="px-4 py-3 font-medium">Created</th><th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr></thead>
               <tbody className="divide-y divide-zinc-100">
-                {loading ? <tr><td className="px-4 py-6 text-zinc-500" colSpan={4}>Loading classes...</td></tr>
-                : items.length === 0 ? <tr><td className="px-4 py-6 text-zinc-500" colSpan={4}>No classes found.</td></tr>
+                {loading ? <tr><td className="px-4 py-6 text-zinc-500" colSpan={5}>Loading classes...</td></tr>
+                : items.length === 0 ? <tr><td className="px-4 py-6 text-zinc-500" colSpan={5}>No classes found.</td></tr>
                 : items.map((c) => (
                   <tr key={c.id} className="text-zinc-700">
                     <td className="px-4 py-3"><div className="font-medium text-zinc-900">{c.name}</div></td>
-                    <td className="px-4 py-3 text-xs text-zinc-600">{schools.find(s=>s.id===c.schoolId)?.name || <span className="font-mono">{c.schoolId || "—"}</span>}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-600">{schools.find(s=>s.id===c.schoolId)?.name || <span className="font-mono">{c.schoolId || "-"}</span>}</td>
+                    <td className="px-4 py-3 text-zinc-600">{c.academicYear?.name || "—"}</td>
                     <td className="px-4 py-3 text-zinc-500">{formatDate(c.createdAt)}</td>
                     <td className="px-4 py-3"><div className="flex justify-end gap-2"><button onClick={() => openEdit(c)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button><button onClick={() => void onDelete(c.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button></div></td>
                   </tr>

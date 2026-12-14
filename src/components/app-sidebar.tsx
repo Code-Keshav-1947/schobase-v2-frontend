@@ -29,7 +29,7 @@ export function AppSidebar({
         </Link>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-4">
+      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-1 px-3 py-4">
         {items.map((item) => {
           const active = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
           return (
