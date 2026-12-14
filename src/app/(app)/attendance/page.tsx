@@ -111,6 +111,14 @@ export default function AttendancePage() {
   const [filterStatus, setFilterStatus] = useState<"" | AttendanceStatus>("");
   const [filterClassId, setFilterClassId] = useState("");
 
+  // analytics
+  const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(true);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [analyticsFrom, setAnalyticsFrom] = useState(startOfMonthIso());
+  const [analyticsTo, setAnalyticsTo] = useState(todayIso());
+  const [analyticsClassId, setAnalyticsClassId] = useState("");
+
   const selectedClass = useMemo(() => classes.find((c) => c.id === selectedClassId) || null, [classes, selectedClassId]);
 
   const loadClasses = useCallback(async () => {
@@ -212,6 +220,29 @@ export default function AttendancePage() {
 
   useEffect(() => { const t = setTimeout(() => { void loadRecords(); }, 0); return () => clearTimeout(t); }, [loadRecords]);
 
+  const loadAnalytics = useCallback(async () => {
+    if (!user) return;
+    setLoadingAnalytics(true);
+    setAnalyticsError(null);
+    try {
+      const qs = new URLSearchParams();
+      const from = normalizeDateInput(analyticsFrom);
+      const to = normalizeDateInput(analyticsTo);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(from)) qs.set("from", from);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(to)) qs.set("to", to);
+      if (analyticsClassId) qs.set("classId", analyticsClassId);
+      const res = await api<AnalyticsResponse>(`/api/attendance/analytics?${qs.toString()}`);
+      setAnalytics(res);
+    } catch (e) {
+      setAnalyticsError(e instanceof Error ? e.message : "Failed to load attendance analytics.");
+      setAnalytics(null);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  }, [user, analyticsFrom, analyticsTo, analyticsClassId]);
+
+  useEffect(() => { const t = setTimeout(() => { void loadAnalytics(); }, 0); return () => clearTimeout(t); }, [loadAnalytics]);
+
   async function onSaveAttendance(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedClassId || students.length === 0) return;
@@ -241,6 +272,7 @@ export default function AttendancePage() {
       setSaveMsg(res.message || `Attendance saved for ${students.length} students.`);
       await loadRecords();
       await loadRoster();
+      await loadAnalytics();
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Failed to save attendance.");
     } finally {
@@ -256,12 +288,137 @@ export default function AttendancePage() {
     });
   }
 
+  const maxMonthTotal = Math.max(1, ...(analytics?.byMonth.map((m) => m.total) || [1]));
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance"
-        description={isStaff ? "Mark class attendance and review records." : "View your attendance records."}
+        description={isStaff ? "Mark class attendance, review records, and track attendance rates." : "View your attendance history and attendance rate."}
       />
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-950">Attendance analytics</h2>
+            <p className="mt-1 text-sm text-zinc-600">
+              {analytics?.filters.from || analytics?.filters.to
+                ? `Showing ${analytics?.filters.from || "..."} to ${analytics?.filters.to || "..."}.`
+                : "Attendance rate is (present + late) / total."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isStaff ? (
+              <select value={analyticsClassId} onChange={(e) => setAnalyticsClassId(e.target.value)} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm">
+                <option value="">All classes</option>
+                {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            ) : null}
+            <input type="date" value={analyticsFrom} onChange={(e) => setAnalyticsFrom(e.target.value)} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm" />
+            <input type="date" value={analyticsTo} onChange={(e) => setAnalyticsTo(e.target.value)} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm" />
+            <button onClick={() => { setAnalyticsFrom(startOfMonthIso()); setAnalyticsTo(todayIso()); setAnalyticsClassId(""); }} className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-50">This month</button>
+          </div>
+        </div>
+
+        {analyticsError ? <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{analyticsError}</div> : null}
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Attendance rate</p>
+            <p className="mt-2 text-2xl font-semibold text-zinc-950">{loadingAnalytics ? "..." : `${analytics?.summary.attendanceRate ?? 0}%`}</p>
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Present</p>
+            <p className="mt-2 text-2xl font-semibold text-emerald-700">{loadingAnalytics ? "..." : analytics?.summary.present ?? 0}</p>
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Absent</p>
+            <p className="mt-2 text-2xl font-semibold text-red-700">{loadingAnalytics ? "..." : analytics?.summary.absent ?? 0}</p>
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Late / Excused</p>
+            <p className="mt-2 text-2xl font-semibold text-zinc-950">{loadingAnalytics ? "..." : `${analytics?.summary.late ?? 0} / ${analytics?.summary.excused ?? 0}`}</p>
+          </div>
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Tracked records</p>
+            <p className="mt-2 text-2xl font-semibold text-zinc-950">{loadingAnalytics ? "..." : analytics?.summary.total ?? 0}</p>
+            <p className="mt-1 text-xs text-zinc-500">{analytics?.totalStudents ?? 0} student{(analytics?.totalStudents ?? 0) === 1 ? "" : "s"}</p>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-6 xl:grid-cols-[1.1fr_1.4fr]">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">Monthly trend</h3>
+            <div className="mt-3 space-y-3">
+              {loadingAnalytics ? (
+                <p className="text-sm text-zinc-500">Loading analytics...</p>
+              ) : (analytics?.byMonth.length || 0) === 0 ? (
+                <p className="text-sm text-zinc-500">No attendance data in this range.</p>
+              ) : analytics?.byMonth.map((month) => (
+                <div key={month.month} className="rounded-xl border border-zinc-200 p-3">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="font-medium text-zinc-900">{formatMonthLabel(month.month)}</span>
+                    <span className="text-zinc-600">{month.attendanceRate}% · {month.total} records</span>
+                  </div>
+                  <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-zinc-100">
+                    <div className="bg-emerald-500" style={{ width: `${(month.present / maxMonthTotal) * 100}%` }} />
+                    <div className="bg-amber-400" style={{ width: `${(month.late / maxMonthTotal) * 100}%` }} />
+                    <div className="bg-sky-400" style={{ width: `${(month.excused / maxMonthTotal) * 100}%` }} />
+                    <div className="bg-red-400" style={{ width: `${(month.absent / maxMonthTotal) * 100}%` }} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500">
+                    <span>Present {month.present}</span>
+                    <span>Late {month.late}</span>
+                    <span>Excused {month.excused}</span>
+                    <span>Absent {month.absent}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">{isStaff ? "Per-student attendance" : "Your summary"}</h3>
+            <div className="mt-3 overflow-hidden rounded-xl border border-zinc-200">
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-left text-sm">
+                  <thead className="bg-zinc-50 text-zinc-600">
+                    <tr>
+                      <th className="px-4 py-3 font-medium">Student</th>
+                      {isStaff ? <th className="px-4 py-3 font-medium">Class</th> : null}
+                      <th className="px-4 py-3 font-medium">Rate</th>
+                      <th className="px-4 py-3 font-medium">P/A/L/E</th>
+                      <th className="px-4 py-3 font-medium">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {loadingAnalytics ? (
+                      <tr><td className="px-4 py-6 text-zinc-500" colSpan={isStaff ? 5 : 4}>Loading analytics...</td></tr>
+                    ) : (analytics?.students.length || 0) === 0 ? (
+                      <tr><td className="px-4 py-6 text-zinc-500" colSpan={isStaff ? 5 : 4}>No student attendance data in this range.</td></tr>
+                    ) : analytics?.students.map((row) => (
+                      <tr key={row.student.id} className="text-zinc-700">
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-zinc-900">{row.student.name || row.student.username || "Student"}</div>
+                          <div className="text-xs text-zinc-500">{row.student.email || ""}</div>
+                        </td>
+                        {isStaff ? <td className="px-4 py-3">{row.class?.name || "—"}</td> : null}
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${row.attendanceRate >= 90 ? "bg-emerald-100 text-emerald-800" : row.attendanceRate >= 75 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>
+                            {row.attendanceRate}%
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-zinc-600">{row.present}/{row.absent}/{row.late}/{row.excused}</td>
+                        <td className="px-4 py-3 text-zinc-900">{row.total}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {isStaff ? (
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
