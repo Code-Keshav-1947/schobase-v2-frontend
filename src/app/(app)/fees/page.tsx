@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type FeeStatus = "UNPAID" | "PARTIAL" | "PAID";
 type FeeCategory = "TUITION" | "TRANSPORT" | "OTHER";
@@ -182,6 +183,8 @@ export default function FeesPage() {
   const [reportOpen, setReportOpen] = useState(false);
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
+  const [confirmDeleteFee, setConfirmDeleteFee] = useState<FeeItem | null>(null);
+  const [confirmDeletePayment, setConfirmDeletePayment] = useState<{ feeId: string; paymentId: string } | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
 
@@ -361,27 +364,30 @@ export default function FeesPage() {
     }
   }
 
-  async function onDeletePayment(feeId: string, paymentId: string) {
-    if (!confirm("Delete this payment?")) return;
+  async function onDeletePayment() {
+    if (!confirmDeletePayment) return;
+    const { feeId, paymentId } = confirmDeletePayment;
     setPaymentError(null);
     try {
       const updated = await api<FeeItem>(`/api/fees/${feeId}/payments/${paymentId}`, { method: "DELETE" });
       setDetail(updated);
       setPaymentForm({ ...emptyPayment, amount: updated.balance > 0 ? String(updated.balance) : "" });
+      setConfirmDeletePayment(null);
       await load();
     } catch (e) {
       setPaymentError(e instanceof Error ? e.message : "Failed to delete payment.");
     }
   }
 
-  async function onDeleteFee(id: string) {
-    if (!confirm("Delete this fee and its payment history?")) return;
+  async function onDeleteFee() {
+    if (!confirmDeleteFee) return;
     try {
-      await api(`/api/fees/${id}`, { method: "DELETE" });
-      if (expandedId === id) {
+      await api(`/api/fees/${confirmDeleteFee.id}`, { method: "DELETE" });
+      if (expandedId === confirmDeleteFee.id) {
         setExpandedId(null);
         setDetail(null);
       }
+      setConfirmDeleteFee(null);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete fee.");
@@ -727,7 +733,7 @@ export default function FeesPage() {
                       {expanded ? "Hide details" : "Details & payments"}
                     </button>
                     {canManage ? (
-                      <button onClick={() => void onDeleteFee(fee.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button>
+                      <button onClick={() => setConfirmDeleteFee(fee)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button>
                     ) : null}
                   </div>
 
@@ -757,7 +763,7 @@ export default function FeesPage() {
                                     <div className="flex items-center gap-3 self-start sm:self-auto">
                                       <button onClick={() => openReceipt(current, payment)} className="text-xs font-medium text-zinc-700 hover:text-zinc-900">Receipt</button>
                                       {canManage ? (
-                                        <button onClick={() => void onDeletePayment(fee.id, payment.id)} className="text-xs font-medium text-red-600 hover:text-red-700">Remove</button>
+                                        <button onClick={() => setConfirmDeletePayment({ feeId: fee.id, paymentId: payment.id })} className="text-xs font-medium text-red-600 hover:text-red-700">Remove</button>
                                       ) : null}
                                     </div>
                                   </li>
@@ -1008,6 +1014,25 @@ export default function FeesPage() {
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={!!confirmDeleteFee}
+        title="Delete fee"
+        message={confirmDeleteFee ? `Delete "${confirmDeleteFee.title}"${confirmDeleteFee.student?.name ? ` for ${confirmDeleteFee.student.name}` : ""}? This will also remove its payment history.` : ""}
+        confirmLabel="Delete"
+        tone="danger"
+        onCancel={() => setConfirmDeleteFee(null)}
+        onConfirm={() => void onDeleteFee()}
+      />
+      <ConfirmDialog
+        open={!!confirmDeletePayment}
+        title="Remove payment"
+        message="Remove this payment record? The fee balance will be recalculated."
+        confirmLabel="Remove payment"
+        tone="danger"
+        onCancel={() => setConfirmDeletePayment(null)}
+        onConfirm={() => void onDeletePayment()}
+      />
     </div>
   );
 }

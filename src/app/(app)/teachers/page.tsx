@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
 import { Pagination } from "@/components/pagination";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type Person = { id: string; schoolId?: string; createdAt?: string; user?: { username?: string; email?: string; role?: string } };
 type School = { id: string; name: string };
@@ -29,6 +30,7 @@ export default function TeachersPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState(empty);
+  const [confirmDelete, setConfirmDelete] = useState<Person | null>(null);
 
   useEffect(() => { const t = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
 
@@ -86,9 +88,9 @@ export default function TeachersPage() {
     } finally { setSaving(false); }
   }
 
-  async function onDelete(id: string) {
-    if (!confirm("Delete this teacher? This will also remove their user account.")) return;
-    try { await api(`/api/teachers/${id}`, { method: "DELETE" }); await load(); }
+  async function onDelete() {
+    if (!confirmDelete) return;
+    try { await api(`/api/teachers/${confirmDelete.id}`, { method: "DELETE" }); setConfirmDelete(null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Failed to delete teacher."); }
   }
 
@@ -145,7 +147,7 @@ export default function TeachersPage() {
                     <td className="px-4 py-3">{t.user?.email || "—"}</td>
                     <td className="px-4 py-3 text-xs text-zinc-600">{schools.find(s=>s.id===t.schoolId)?.name || <span className="font-mono">{t.schoolId || "—"}</span>}</td>
                     <td className="px-4 py-3 text-zinc-500">{formatDate(t.createdAt)}</td>
-                    <td className="px-4 py-3"><div className="flex justify-end gap-2"><button onClick={() => openEdit(t)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button><button onClick={() => void onDelete(t.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button></div></td>
+                    <td className="px-4 py-3"><div className="flex justify-end gap-2"><button onClick={() => openEdit(t)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button><button onClick={() => setConfirmDelete(t)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -153,6 +155,16 @@ export default function TeachersPage() {
           </div>
           <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
         </div>
+
+        <ConfirmDialog
+          open={!!confirmDelete}
+          title="Delete teacher"
+          message={confirmDelete ? `Delete ${confirmDelete.user?.username || "this teacher"}? This will also remove their user account.` : ""}
+          confirmLabel="Delete"
+          tone="danger"
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => void onDelete()}
+        />
       </div>
     </RoleGate>
   );

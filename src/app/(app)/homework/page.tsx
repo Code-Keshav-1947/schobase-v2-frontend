@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type ClassItem = { id: string; name: string };
 type MySubmission = { id: string; completedAt?: string | null; note?: string | null } | null;
@@ -144,6 +145,7 @@ export default function HomeworkPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState(empty);
+  const [confirmDelete, setConfirmDelete] = useState<HomeworkItem | null>(null);
   const [savingSubmissionId, setSavingSubmissionId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -297,10 +299,11 @@ export default function HomeworkPage() {
     } finally { setSaving(false); }
   }
 
-  async function onDelete(id: string) {
-    if (!confirm("Delete this homework?")) return;
+  async function onDelete() {
+    if (!confirmDelete) return;
     try {
-      await api(`/api/homework/${id}`, { method: "DELETE" });
+      await api(`/api/homework/${confirmDelete.id}`, { method: "DELETE" });
+      setConfirmDelete(null);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete homework.");
@@ -449,7 +452,7 @@ export default function HomeworkPage() {
                     {isStaff ? (
                       <>
                         <button onClick={() => openEdit(h)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button>
-                        <button onClick={() => void onDelete(h.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button>
+                        <button onClick={() => setConfirmDelete(h)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button>
                       </>
                     ) : null}
                   </div>
@@ -460,6 +463,16 @@ export default function HomeworkPage() {
         </div>
         <Pagination page={page} totalPages={totalPages} total={total} onPageChange={setPage} />
       </div>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Delete homework"
+        message={confirmDelete ? `Delete "${confirmDelete.title}"? This action cannot be undone.` : ""}
+        confirmLabel="Delete"
+        tone="danger"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => void onDelete()}
+      />
     </div>
   );
 }

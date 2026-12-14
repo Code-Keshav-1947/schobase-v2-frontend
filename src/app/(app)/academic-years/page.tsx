@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { api } from "@/lib/api";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type Year = { id: string; name: string; startDate: string; endDate: string; isCurrent: boolean; schoolId: string; _count?: { terms?: number; classes?: number } };
 type Term = { id: string; name: string; startDate: string; endDate: string; isCurrent: boolean; academicYearId: string };
@@ -33,6 +34,7 @@ export default function AcademicYearsPage() {
   const [editingYearId, setEditingYearId] = useState<string | null>(null);
   const [editingTermId, setEditingTermId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: "year" | "term"; id: string; name: string } | null>(null);
 
   const effectiveSchoolId = isAdmin ? schoolId : (user?.schoolId || "");
 
@@ -42,7 +44,12 @@ export default function AcademicYearsPage() {
   }, [isAdmin]);
 
   const loadYears = useCallback(async () => {
-    if (!effectiveSchoolId) return;
+    if (!effectiveSchoolId) {
+      setYears([]);
+      setSelectedYearId("");
+      setLoading(false);
+      return;
+    }
     setLoading(true); setError(null);
     try {
       const r = await api<{ academicYears: Year[]; meta?: { total?: number; totalPages?: number } }>(`/api/academic/years?schoolId=${encodeURIComponent(effectiveSchoolId)}&page=${page}&limit=10`);
@@ -56,20 +63,63 @@ export default function AcademicYearsPage() {
   }, [effectiveSchoolId, page]);
 
   useEffect(() => {
-    if (!effectiveSchoolId) return;
-    void loadYears();
-  }, [effectiveSchoolId, loadYears]);
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      if (!effectiveSchoolId) {
+        setYears([]);
+        setSelectedYearId("");
+        setLoading(false);
+        return;
+      }
+      setLoading(true); setError(null);
+      try {
+        const r = await api<{ academicYears: Year[]; meta?: { total?: number; totalPages?: number } }>(`/api/academic/years?schoolId=${encodeURIComponent(effectiveSchoolId)}&page=${page}&limit=10`);
+        if (cancelled) return;
+        const list = r.academicYears || [];
+        setYears(list);
+        setTotal(r.meta?.total ?? list.length);
+        setTotalPages(r.meta?.totalPages ?? 1);
+        setSelectedYearId((prev) => (prev && list.some((y) => y.id === prev)) ? prev : (list[0]?.id || ""));
+      } catch (e) {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "Failed to load academic years.");
+        setYears([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [effectiveSchoolId, page]);
 
   const loadTerms = useCallback(async () => {
-    if (!selectedYearId) return;
+    if (!selectedYearId) {
+      setTerms([]);
+      return;
+    }
     try { const r = await api<{ terms: Term[] }>(`/api/academic/terms?academicYearId=${encodeURIComponent(selectedYearId)}&page=1&limit=50`); setTerms(r.terms || []); }
     catch { setTerms([]); }
   }, [selectedYearId]);
 
   useEffect(() => {
-    if (!selectedYearId) return;
-    void loadTerms();
-  }, [selectedYearId, loadTerms]);
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      if (!selectedYearId) {
+        setTerms([]);
+        return;
+      }
+      try {
+        const r = await api<{ terms: Term[] }>(`/api/academic/terms?academicYearId=${encodeURIComponent(selectedYearId)}&page=1&limit=50`);
+        if (!cancelled) setTerms(r.terms || []);
+      } catch {
+        if (!cancelled) setTerms([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [selectedYearId]);
 
   const selectedYear = useMemo(() => years.find((y) => y.id === selectedYearId) || null, [years, selectedYearId]);
 
@@ -97,15 +147,22 @@ export default function AcademicYearsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to save term."); } finally { setBusy(false); }
   }
 
-  async function deleteYear(id: string) {
-    if (!confirm("Delete this academic year? Linked classes/records will keep their data but lose the year link.")) return;
+  async function onConfirmDelete() {
+    if (!confirmDelete) return;
     setError(null); setMsg(null);
-    try { await api(`/api/academic/years/${id}`, { method: "DELETE" }); if (selectedYearId === id) setSelectedYearId(""); await loadYears(); setMsg("Academic year deleted."); } catch (e) { setError(e instanceof Error ? e.message : "Failed to delete."); }
-  }
-  async function deleteTerm(id: string) {
-    if (!confirm("Delete this term?")) return;
-    setError(null); setMsg(null);
-    try { await api(`/api/academic/terms/${id}`, { method: "DELETE" }); await loadTerms(); await loadYears(); setMsg("Term deleted."); } catch (e) { setError(e instanceof Error ? e.message : "Failed to delete."); }
+    try {
+      if (confirmDelete.kind === "year") {
+        await api(`/api/academic/years/${confirmDelete.id}`, { method: "DELETE" });
+        if (selectedYearId === confirmDelete.id) setSelectedYearId("");
+        setMsg("Academic year deleted.");
+      } else {
+        await api(`/api/academic/terms/${confirmDelete.id}`, { method: "DELETE" });
+        setMsg("Term deleted.");
+      }
+      setConfirmDelete(null);
+      await loadYears();
+      await loadTerms();
+    } catch (e) { setError(e instanceof Error ? e.message : "Failed to delete."); }
   }
 
   return (
@@ -151,7 +208,7 @@ export default function AcademicYearsPage() {
                   <tr key={y.id} className={`text-zinc-700 ${selectedYearId === y.id ? "bg-zinc-50" : ""}`}>
                     <td className="px-4 py-3"><button onClick={() => setSelectedYearId(y.id)} className="text-left"><div className="font-medium text-zinc-900">{y.name} {y.isCurrent ? <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">Current</span> : null}</div><div className="text-xs text-zinc-500">{y._count?.terms ?? 0} terms · {y._count?.classes ?? 0} classes</div></button></td>
                     <td className="px-4 py-3 text-xs text-zinc-600">{fmtDate(y.startDate)} – {fmtDate(y.endDate)}</td>
-                    <td className="px-4 py-3"><div className="flex gap-2"><button onClick={() => { setEditingYearId(y.id); setYearForm({ name: y.name, startDate: toInputDate(y.startDate), endDate: toInputDate(y.endDate), isCurrent: y.isCurrent }); }} className="text-xs font-medium text-zinc-700 hover:underline">Edit</button><button onClick={() => void deleteYear(y.id)} className="text-xs font-medium text-red-600 hover:underline">Delete</button></div></td>
+                    <td className="px-4 py-3"><div className="flex gap-2"><button onClick={() => { setEditingYearId(y.id); setYearForm({ name: y.name, startDate: toInputDate(y.startDate), endDate: toInputDate(y.endDate), isCurrent: y.isCurrent }); }} className="text-xs font-medium text-zinc-700 hover:underline">Edit</button><button onClick={() => setConfirmDelete({ kind: "year", id: y.id, name: y.name })} className="text-xs font-medium text-red-600 hover:underline">Delete</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -186,7 +243,7 @@ export default function AcademicYearsPage() {
                   <tr key={t.id} className="text-zinc-700">
                     <td className="px-4 py-3 font-medium text-zinc-900">{t.name} {t.isCurrent ? <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">Current</span> : null}</td>
                     <td className="px-4 py-3 text-xs text-zinc-600">{fmtDate(t.startDate)} – {fmtDate(t.endDate)}</td>
-                    <td className="px-4 py-3"><div className="flex gap-2"><button onClick={() => { setEditingTermId(t.id); setTermForm({ name: t.name, startDate: toInputDate(t.startDate), endDate: toInputDate(t.endDate), isCurrent: t.isCurrent }); }} className="text-xs font-medium text-zinc-700 hover:underline">Edit</button><button onClick={() => void deleteTerm(t.id)} className="text-xs font-medium text-red-600 hover:underline">Delete</button></div></td>
+                    <td className="px-4 py-3"><div className="flex gap-2"><button onClick={() => { setEditingTermId(t.id); setTermForm({ name: t.name, startDate: toInputDate(t.startDate), endDate: toInputDate(t.endDate), isCurrent: t.isCurrent }); }} className="text-xs font-medium text-zinc-700 hover:underline">Edit</button><button onClick={() => setConfirmDelete({ kind: "term", id: t.id, name: t.name })} className="text-xs font-medium text-red-600 hover:underline">Delete</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -194,6 +251,18 @@ export default function AcademicYearsPage() {
           </div>
         </section>
       </div>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title={confirmDelete?.kind === "year" ? "Delete academic year" : "Delete term"}
+        message={confirmDelete?.kind === "year"
+          ? `Delete "${confirmDelete.name}"? Linked classes and records will keep their data but lose the year link.`
+          : confirmDelete ? `Delete "${confirmDelete.name}"? This action cannot be undone.` : ""}
+        confirmLabel="Delete"
+        tone="danger"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => void onConfirmDelete()}
+      />
     </div>
   );
 }

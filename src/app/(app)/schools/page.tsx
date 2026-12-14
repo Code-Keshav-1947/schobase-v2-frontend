@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth-provider";
 import { PageHeader } from "@/components/page-header";
 import { RoleGate } from "@/components/role-gate";
 import { Pagination } from "@/components/pagination";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type School = { id: string; name: string; address?: string | null; email?: string | null; phone?: string | null; website?: string | null; establishedYear?: number | null; createdAt?: string };
 
@@ -27,6 +28,7 @@ export default function SchoolsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<School | null>(null);
 
   useEffect(() => { const t = setTimeout(() => { setPage(1); setQ(search.trim()); }, 300); return () => clearTimeout(t); }, [search]);
 
@@ -80,9 +82,9 @@ export default function SchoolsPage() {
     finally { setSaving(false); }
   }
 
-  async function onDelete(id: string) {
-    if (!confirm("Delete this school? This action cannot be undone.")) return;
-    try { await api(`/api/schools/${id}`, { method: "DELETE" }); await load(); }
+  async function onDelete() {
+    if (!confirmDelete) return;
+    try { await api(`/api/schools/${confirmDelete.id}`, { method: "DELETE" }); setConfirmDelete(null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Failed to delete school."); }
   }
 
@@ -132,7 +134,7 @@ export default function SchoolsPage() {
                     <td className="px-4 py-3">{s.address || "—"}</td>
                     <td className="px-4 py-3"><div>{s.email || "—"}</div><div className="text-xs text-zinc-500">{s.phone || ""}</div></td>
                     <td className="px-4 py-3 text-zinc-500">{formatDate(s.createdAt)}</td>
-                    {(canEdit || canDelete) ? (<td className="px-4 py-3"><div className="flex justify-end gap-2">{canEdit ? <button onClick={() => openEdit(s)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button> : null}{canDelete ? <button onClick={() => void onDelete(s.id)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button> : null}</div></td>) : null}
+                    {(canEdit || canDelete) ? (<td className="px-4 py-3"><div className="flex justify-end gap-2">{canEdit ? <button onClick={() => openEdit(s)} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">Edit</button> : null}{canDelete ? <button onClick={() => setConfirmDelete(s)} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50">Delete</button> : null}</div></td>) : null}
                   </tr>
                 )))}
               </tbody>
@@ -142,6 +144,16 @@ export default function SchoolsPage() {
         </div>
 
         {user?.role === "SCHOOL_ADMIN" ? (<p className="text-xs text-zinc-500">Showing your school details.</p>) : null}
+
+        <ConfirmDialog
+          open={!!confirmDelete}
+          title="Delete school"
+          message={confirmDelete ? `Delete "${confirmDelete.name}"? This action cannot be undone.` : ""}
+          confirmLabel="Delete"
+          tone="danger"
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={() => void onDelete()}
+        />
       </div>
     </RoleGate>
   );
