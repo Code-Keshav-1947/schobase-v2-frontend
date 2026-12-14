@@ -78,10 +78,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  return request<T>(path, init);
-}
-
 let refreshPromise: Promise<boolean> | null = null;
 
 async function refreshSessionInternal(): Promise<boolean> {
@@ -106,7 +102,13 @@ export async function refreshSession(): Promise<boolean> {
   return refreshPromise;
 }
 
-export async function apiAuth<T>(
+function shouldRetryAuth(path: string, opts?: { retry?: boolean }) {
+  if (opts?.retry === false) return false;
+  if (typeof window === "undefined") return false;
+  return !path.startsWith("/api/auth/login") && !path.startsWith("/api/auth/refresh-token") && !path.startsWith("/api/auth/logout");
+}
+
+export async function api<T>(
   path: string,
   init: RequestInit = {},
   opts: { retry?: boolean } = { retry: true }
@@ -114,14 +116,23 @@ export async function apiAuth<T>(
   try {
     return await request<T>(path, init);
   } catch (error) {
-    const shouldRetry =
-      opts.retry !== false && error instanceof HttpError && error.status === 401;
+    const shouldRetry = shouldRetryAuth(path, opts) && error instanceof HttpError && error.status === 401;
     if (!shouldRetry) throw error;
 
     const refreshed = await refreshSession();
-    if (!refreshed) throw error;
+    if (!refreshed) {
+      throw new HttpError("Your session has expired. Please sign in again.", 401);
+    }
     return request<T>(path, init);
   }
+}
+
+export async function apiAuth<T>(
+  path: string,
+  init: RequestInit = {},
+  opts: { retry?: boolean } = { retry: true }
+): Promise<T> {
+  return api<T>(path, init, opts);
 }
 
 export async function login(identifier: string, password: string) {
